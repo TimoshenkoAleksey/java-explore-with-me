@@ -1,19 +1,106 @@
-# java-explore-with-me
-Template repository for ExploreWithMe project.
-https://github.com/TimoshenkoAleksey/java-explore-with-me/pull/7
+# Explore With Me (java-explore-with-me)
 
-The graduation project. A RESTful multi-module web-service for posting and sharing events and find companions to participate in them.
+RESTful многомодульный веб-сервис для публикации событий, поиска компаньонов для участия в них и сбора статистики просмотров. Учебный проект, выполненный индивидуально, с упором на слоистую архитектуру, многомодульность и контейнеризацию.
 
-The application serves as an event listing platform where users can propose events and gather participants.
+## 🚀 Основные возможности
 
-Technology Stack: Java, Spring Boot, SQL, PostgreSQL, JPA, Hibernate, Maven, Lombok, GoogleMap API, Docker.
+- **События:** создание, обновление, публикация и поиск событий с фильтрацией (категория, дата, локация, платное/бесплатное, текст, сортировка).
+- **Заявки на участие:** пользователи подают заявки на участие в событиях; инициатор события подтверждает или отклоняет их.
+- **Подборки (компиляции):** тематические списки событий, закреплённые администратором.
+- **Категории:** классификация событий.
+- **Локации:** хранение координат (`lat`, `lon`) для событий.
+- **Комментарии:** пользователи могут оставлять комментарии к событиям (с валидацией длины текста).
+- **Статистика просмотров:** отдельный сервис сохраняет количество обращений к эндпоинтам и предоставляет агрегированные данные для анализа.
+- **Разграничение доступа:** API разделено на три контура:
+    - **Public** — доступно без регистрации;
+    - **Private (авторизованный)** — для зарегистрированных пользователей;
+    - **Admin** — для администраторов сервиса.
 
-Microservices
+## 🏗 Архитектура
 
-The main service contains all the necessary functionality for the product.
+Проект состоит из двух независимых сервисов, каждый из которых разворачивается в собственном Docker-контейнере:
 
-The API is divided into three parts: The first part is public and accessible to any network user without registration. The second part is restricted and accessible only to authenticated users. The third part is administrative, intended for service administrators.
+- **`ewm-main-service`** — основная бизнес-логика: события, пользователи, заявки, подборки, категории, комментарии, локации.
+- **`ewm-stats-service`** — сервис статистики: сохранение просмотров и выдача агрегированных данных.
 
-Statistics Service stores the number of views and enables various queries for analyzing the application's performance.
+Сервис статистики разделён на модули:
+- `client` — клиент для обращения к серверу статистики;
+- `common-dto` — общие DTO (`EndpointHit`, `ViewStats`, `HitDto`);
+- `server` — контроллер, сервис, репозиторий и модель статистики.
 
-How to Use: Run mvn clean package. Start the application with docker-compose up -d
+Взаимодействие между сервисами — через REST.
+
+**Структура `ewm-main-service`:**
+- `controller` — REST-контроллеры, разделённые на `admin`, `priv`, `pub`;
+- `service` — бизнес-логика (интерфейсы и реализации для `category`, `comment`, `compilation`, `event`, `request`, `stat`, `user`);
+- `repository` — доступ к данным (Spring Data JPA, включая `custom_event` для динамических запросов);
+- `model` — JPA-сущности (`Event`, `User`, `Category`, `Comment`, `Compilation`, `Location`, `ParticipationRequest`);
+- `dto` — DTO по сущностям;
+- `mapper` — преобразование сущностей в DTO и обратно;
+- `exception` / `exceptions` — кастомные исключения (`BadRequestException`, `ConflictException`, `NotFoundException`, `JsonException`) и глобальный `ErrorHandler`;
+- `enums` — состояния и сортировки (`EventState`, `RequestStatus`, `EventSort`, `StateActionAdmin`, `StateActionUser`);
+- `utils` — вспомогательные классы (например, `ExploreDateTimeFormatter`).
+
+## 🗄 База данных
+
+Схема БД описана в `schema.sql` и включает таблицы:
+- `users`, `categories`, `locations`, `events`, `requests`, `compilations`, `compilation_events`, `comments`.
+
+Для ряда полей заданы `CHECK`-констрейнты на длину строк (email, имя, аннотация, описание, заголовок, текст комментария), что обеспечивает валидацию на уровне БД.
+
+## 🛠 Технологии
+
+- **Java** (Spring Boot, Spring Web, Spring Data JPA);
+- **PostgreSQL**;
+- **Hibernate**;
+- **Maven** (многомодульная сборка);
+- **Lombok**;
+- **Docker / Docker Compose**;
+- **Jackson**;
+- **Checkstyle** (контроль стиля кода);
+- **Postman** (`postman/feature.json` — коллекция запросов для проверки API).
+
+## 🔌 API
+
+API разделено на три контура:
+- **Public API** — `/events`, `/categories`, `/compilations`, `/comments` (чтение без регистрации);
+- **Private API** — `/users/{userId}/events`, `/users/{userId}/requests` (авторизованные пользователи);
+- **Admin API** — `/admin/events`, `/admin/users`, `/admin/categories`, `/admin/compilations` (администраторы).
+
+Полные спецификации эндпоинтов — в файлах `ewm-main-service-spec.json` и `ewm-stats-service-spec.json`.
+
+## 🚦 Как запустить
+
+1. Убедитесь, что установлены **Docker** и **Docker Compose**.
+2. В корневой директории проекта выполните:
+   ```bash
+   docker-compose up -d
+   ```
+3. Сервисы будут доступны:
+    - **Основной сервис (`ewm-service`)**: `http://localhost:8080`
+    - **Сервис статистики (`stats-server`)**: `http://localhost:9090`
+4. Базы данных PostgreSQL:
+    - `ewm-db` — внешний порт `6542` (база `ewm`);
+    - `stats-db` — внешний порт `6541` (база `postgres`).
+5. Для остановки:
+   ```bash
+   docker-compose down
+   ```
+
+*(При необходимости сборку можно выполнить заранее: `mvn clean package`, но `docker-compose` собирает образы сам через директивы `build:`.)*
+
+## 🧪 Тестирование
+
+- В проекте настроен запуск API-тестов через GitHub Actions (`api-tests.yml`) — конфигурация из шаблона курса.
+- Для ручной проверки эндпоинтов используется коллекция Postman (`postman/feature.json`).
+- Юнит-тесты (JUnit) в рамках этого проекта не писались — упор был на интеграционную проверку API через Postman и CI.
+
+## 📚 Дополнительно
+
+- `checkstyle.xml` — правила стиля кода.
+- `lombok.config` — настройки Lombok.
+- `ewm-main-service/Dockerfile` и `ewm-stats-service/Dockerfile` — сборка контейнеров.
+
+---
+
+Проект создан в учебных целях.
